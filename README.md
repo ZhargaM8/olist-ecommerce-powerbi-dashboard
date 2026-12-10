@@ -34,7 +34,7 @@ Monitors on-time delivery performance, late order volume, freight costs, state-l
 
 ## Data Architecture & Technical Highlights
 
-![Star Schema Data Model](assets/data_model.png)
+![Star Schema Data Model](assets/data_model.jpg)
 
 * **Star Schema Data Modeling:** Modeled 7 relational Olist tables (`orders`, `order_items`, `order_payments`, `order_reviews`, `customers`, `products`, `sellers`) alongside a custom DAX `Date` dimension table (`CALENDAR` + `ADDCOLUMNS`) to support clean time-intelligence filtering.
 * **Bidirectional Cross-Filtering via DAX:** Resolved Star Schema filter propagation boundaries where `product_category_name` and `seller_id` filter `order_items` rather than `order_reviews` directly by implementing `CALCULATE` with `CROSSFILTER(..., Both)` inside explicit measures.
