@@ -8,15 +8,15 @@ An end-to-end business intelligence report analyzing **~99,000 orders** (`2016�
 
 ### 1. Executive Sales Overview
 Tracks top-line Gross Merchandise Value (GMV), net product revenue, order volume, average order value, monthly seasonality, product category performance, regional demand, and payment method share.
-![Executive Sales Overview](assets/page1_sales.png)
+![Executive Sales Overview](assets/page1_sales_overview.jpg)
 
 ### 2. Customer Retention & Review Sentiment
 Evaluates repeat purchase behavior across unique buyers, rating distributions, delivery time impact on review scores, installment usage, and category-level satisfaction.
-![Customer Retention & Review Sentiment](assets/page2_customers.png)
+![Customer Retention & Review Sentiment](assets/page2_customer.jpg)
 
 ### 3. Logistics Efficiency & Seller Operations
 Monitors on-time delivery performance, late order volume, freight costs, state-level shipping transit times, and seller order volume versus customer rating quality.
-![Logistics Efficiency & Seller Operations](assets/page3_logistics.png)
+![Logistics Efficiency & Seller Operations](assets/page3_logistics.jpg)
 
 ---
 
@@ -43,37 +43,133 @@ Monitors on-time delivery performance, late order volume, freight costs, state-l
 
 ---
 
-## Sample DAX Measures
+<details>
+<summary>Click to view all 20 DAX measures used in this report</summary>
 
 ```dax
-// Repeat Customer Rate (%) using customer_unique_id
+// ==========================================
+// 1. REVENUE & ORDER METRICS
+// ==========================================
+
+// Net product sales excluding shipping fees
+Total Revenue = SUM(order_items_dataset[price])
+
+// Total shipping fees collected across all items
+Total Freight = SUM(order_items_dataset[freight_value])
+
+// Gross Merchandise Value combining item price and freight
+Total GMV = [Total Revenue] + [Total Freight]
+
+// Total count of unique orders placed
+Total Orders = DISTINCTCOUNT(orders_dataset[order_id])
+
+// Average net product revenue per order
+Average Order Value = DIVIDE([Total Revenue], [Total Orders], 0)
+
+// Average shipping cost per order
+Avg Freight Value = DIVIDE([Total Freight], [Total Orders], 0)
+
+// Count of unique orders recorded in the payments table
+Payment Orders = DISTINCTCOUNT(order_payments_dataset[order_id])
+
+// Count of distinct products sold
+Product Orders = DISTINCTCOUNT(order_items_dataset[product_id])
+
+// ==========================================
+// 2. CUSTOMER & SATISFACTION METRICS
+// ==========================================
+
+// Count of true unique buyers (distinct from per-order customer_id)
+Unique Customers = DISTINCTCOUNT(customers_dataset[customer_unique_id])
+
+// Percentage of unique buyers who placed more than one order
 Repeat Customer Rate % = 
-VAR TotalUniqueCustomers = DISTINCTCOUNT(customers_dataset[customer_unique_id])
-VAR RepeatCustomers = 
+VAR RepeatBuyers =
     COUNTROWS(
         FILTER(
             VALUES(customers_dataset[customer_unique_id]),
-            CALCULATE(DISTINCTCOUNT(orders_dataset[order_id])) > 1
+            [Total Orders] > 1
         )
     )
 RETURN
-    DIVIDE(RepeatCustomers, TotalUniqueCustomers, 0)
+    DIVIDE(RepeatBuyers, [Unique Customers], 0)
 
-// Average Review Score per Seller across Fact Tables
-Seller Avg Review Score = 
+// Overall mean customer review score (1 to 5 scale)
+Avg Review Score = AVERAGE(order_reviews_dataset[review_score])
+
+// Percentage of total reviews receiving the lowest rating (1 star)
+One Star Review Rate % = 
+VAR TotalReviews = COUNTROWS(order_reviews_dataset)
+VAR OneStarReviews = 
+    CALCULATE(
+        COUNTROWS(order_reviews_dataset),
+        order_reviews_dataset[review_score] = 1
+    )
+RETURN
+    DIVIDE(OneStarReviews, TotalReviews, 0)
+
+// Count of unique orders that received a customer review
+Review Orders = DISTINCTCOUNT(order_reviews_dataset[order_id])
+
+// Bridges product attributes to order reviews via bidirectional cross-filtering
+Avg Review Score by Product = 
 CALCULATE(
     AVERAGE(order_reviews_dataset[review_score]),
     CROSSFILTER(orders_dataset[order_id], order_items_dataset[order_id], Both)
 )
 
-// Average Freight Cost per Order
-Avg Freight Value = 
-DIVIDE(
-    SUM(order_items_dataset[freight_value]),
-    DISTINCTCOUNT(order_items_dataset[order_id]),
-    0
+// ==========================================
+// 3. LOGISTICS & SELLER PERFORMANCE METRICS
+// ==========================================
+
+// Average transit time in days from purchase to customer delivery
+Avg Delivery Days = 
+AVERAGEX(
+    FILTER(orders_dataset, NOT(ISBLANK(orders_dataset[order_delivered_customer_date]))),
+    DATEDIFF(orders_dataset[order_purchase_date], orders_dataset[order_delivered_customer_date], DAY)
+)
+
+// Bridges review scores back to order delivery timestamps
+Avg Delivery Days by Review = 
+CALCULATE(
+    [Avg Delivery Days],
+    CROSSFILTER(orders_dataset[order_id], order_reviews_dataset[order_id], Both)
+)
+
+// Total delivered orders arriving after the estimated delivery date
+Late Orders = 
+VAR DeliveredOrders = CALCULATE([Total Orders], NOT(ISBLANK(orders_dataset[order_delivered_customer_date])))
+VAR OnTimeOrders = 
+    CALCULATE(
+        [Total Orders],
+        NOT(ISBLANK(orders_dataset[order_delivered_customer_date])),
+        orders_dataset[order_delivered_customer_date] <= orders_dataset[order_estimated_delivery_date]
+    )
+RETURN DeliveredOrders - OnTimeOrders
+
+// Percentage of delivered orders arriving on or before the estimated date
+On-Time Delivery Rate = 
+VAR DeliveredOrders = CALCULATE([Total Orders], NOT(ISBLANK(orders_dataset[order_delivered_customer_date])))
+VAR OnTimeOrders = 
+    CALCULATE(
+        [Total Orders],
+        NOT(ISBLANK(orders_dataset[order_delivered_customer_date])),
+        orders_dataset[order_delivered_customer_date] <= orders_dataset[order_estimated_delivery_date]
+    )
+RETURN DIVIDE(OnTimeOrders, DeliveredOrders, 0)
+
+// Count of unique orders fulfilled per seller
+Seller Total Orders = DISTINCTCOUNT(order_items_dataset[order_id])
+
+// Bridges seller attributes to order reviews via bidirectional cross-filtering
+Seller Avg Review Score = 
+CALCULATE(
+    AVERAGE(order_reviews_dataset[review_score]),
+    CROSSFILTER(orders_dataset[order_id], order_items_dataset[order_id], Both)
 )
 ```
+
+</details>
 
 ---
 
@@ -81,10 +177,10 @@ DIVIDE(
 
 ```text
 ├── assets/
-│   ├── page1_sales.png        # Executive Sales Overview screenshot
-│   ├── page2_customers.png    # Customer Retention & Review Sentiment screenshot
-│   ├── page3_logistics.png    # Logistics Efficiency & Seller Operations screenshot
-│   └── data_model.png         # Power BI Star Schema diagram
+│   ├── page1_sales_overview.jpg        # Executive Sales Overview screenshot
+│   ├── page2_customer.jpg    # Customer Retention & Review Sentiment screenshot
+│   ├── page3_logistics.jpg    # Logistics Efficiency & Seller Operations screenshot
+│   └── data_model.jpg         # Power BI Star Schema diagram
 ├── olist_ecommerce_dashboard.pbix
 └── README.md
 ```
